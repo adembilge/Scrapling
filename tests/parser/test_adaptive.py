@@ -1,3 +1,8 @@
+from pathlib import Path
+from typing import Dict
+
+import pytest
+
 from scrapling import Selector
 
 
@@ -77,3 +82,41 @@ class TestParserAdaptive:
             "#target", identifier="target", adaptive=True, auto_save=True, percentage=95
         )
         assert list(result) == []
+
+    @pytest.mark.parametrize("options", [{}, {"auto_save": True}, {"adaptive": True}])
+    def test_combined_selectors_return_a_union(self, options: Dict[str, bool], tmp_path: Path) -> None:
+        """A comma-separated selector returns each element once, in document order, like a non-adaptive Selector"""
+        html = """
+                <div class="product">
+                    <span class="price sale">$8.00</span>
+                    <span class="price">$10.00</span>
+                </div>
+                <h2>Reviews</h2>
+                <h1>Blue mug</h1>
+                """
+        storage_args = {"storage_file": str(tmp_path / "elements.db"), "url": "https://example.com"}
+        page = Selector(html, adaptive=True, storage_args=storage_args)
+
+        assert page.css(".price::text, .sale::text", **options).getall() == ["$8.00", "$10.00"]
+        assert [element.tag for element in page.css("h1, h2, h1", **options)] == ["h2", "h1"]
+        assert [element.tag for element in page.css("h1, .missing", **options)] == ["h1"]
+        assert len(page.css(".missing, .gone", **options)) == 0
+
+    def test_combined_selectors_union_with_relocated_elements(self, tmp_path: Path) -> None:
+        """Relocated elements are merged with the direct matches of the other selectors in document order"""
+        storage_args = {"storage_file": str(tmp_path / "elements.db"), "url": "https://example.com"}
+        old_page = Selector(
+            '<div><p id="first" class="intro">Hello there</p><span class="note">Note</span></div>',
+            adaptive=True,
+            storage_args=storage_args,
+        )
+        old_page.css("#first, .note", auto_save=True)
+
+        new_page = Selector(
+            '<div><p id="renamed" class="intro">Hello there</p><span class="note">Note</span></div>',
+            adaptive=True,
+            storage_args=storage_args,
+        )
+        elements = new_page.css(".note, #first", adaptive=True)
+
+        assert [element.attrib.get("id", element.tag) for element in elements] == ["renamed", "span"]

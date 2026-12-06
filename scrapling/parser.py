@@ -620,7 +620,7 @@ class Selector(SelectorsGeneration):
             return Selectors()
 
         try:
-            if not self.__adaptive_enabled or "," not in selector:
+            if not self.__adaptive_enabled or not (adaptive or auto_save) or "," not in selector:
                 # No need to split selectors in this case, let's save some CPU cycles :)
                 xpath_selector = _css_to_xpath(selector)
                 return self.xpath(
@@ -644,7 +644,12 @@ class Selector(SelectorsGeneration):
                     percentage,
                 )
 
-            return Selectors(results)
+            # Concatenating the parts repeats the elements matched by more than one of them and follows the order of
+            # the selector, so let XPath build the union. Relocated elements aren't matched by the selector anymore,
+            # so they are passed in as a variable to be part of it.
+            elements = [result._root for result in results if not self._is_text_node(result._root)]
+            union = self._root.xpath(f"{_css_to_xpath(selector)} | $elements", elements=elements)
+            return self.__handle_elements(cast(List, union))
         except (
             SelectorError,
             SelectorSyntaxError,
